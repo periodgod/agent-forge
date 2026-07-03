@@ -8,6 +8,13 @@ agent_forge.db
 # Node
 node_modules/
 dist/
+backend/static/
+
+# PyInstaller
+build/
+*.spec
+*.exe
+dist/
 
 # IDE
 .vscode/

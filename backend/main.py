@@ -1,16 +1,21 @@
 """
 Multi-Agent Studio — FastAPI 主入口
-WebSocket 实时流式 + REST API
+WebSocket 实时流式 + REST API + 生产模式静态文件服务
 """
 
 import json
 import uuid
+import os
+import sys
+import webbrowser
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from llm_client import AgentConfig, DEFAULT_AGENTS, llm_client
@@ -91,6 +96,59 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# =================== 静态文件服务（生产模式） ===================
+
+def get_static_dir() -> Path:
+    """获取前端静态文件目录（兼容开发/PyInstaller打包）"""
+    if getattr(sys, 'frozen', False):
+        # PyInstaller 打包后，资源在 _MEIPASS
+        return Path(sys._MEIPASS) / "static"
+    else:
+        # 开发模式：frontend/dist 或 backend/static
+        candidates = [
+            Path(__file__).parent / "static",
+            Path(__file__).parent.parent / "frontend" / "dist",
+        ]
+        for p in candidates:
+            if p.exists():
+                return p
+        return candidates[0]
+
+
+STATIC_DIR = get_static_dir()
+IS_PRODUCTION = STATIC_DIR.exists() and (STATIC_DIR / "index.html").exists()
+
+if IS_PRODUCTION:
+    # 挂载静态文件（排除 /api 和 /ws 路由）
+    class SPAStaticFiles(StaticFiles):
+        async def get_response(self, path: str, scope):
+            try:
+                return await super().get_response(path, scope)
+            except Exception:
+                # SPA fallback: 返回 index.html
+                full_path = self.directory / "index.html"
+                if full_path.exists():
+                    return FileResponse(full_path)
+                raise
+
+    app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets")), name="assets")
+    app.mount("/", SPAStaticFiles(directory=str(STATIC_DIR), html=True), name="spa")
+
+
+@app.get("/", response_class=HTMLResponse)
+async def root():
+    """根路由：生产模式返回index.html，开发模式返回提示"""
+    if IS_PRODUCTION:
+        index_path = STATIC_DIR / "index.html"
+        if index_path.exists():
+            return FileResponse(index_path)
+    return HTMLResponse("""
+    <html><body style="background:#0d1117;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column">
+    <h1>⚡ Agent Forge</h1><p>开发模式：请运行前端 <code>cd frontend && npm run dev</code></p>
+    <p>或构建生产版本：<code>cd frontend && npm run build</code></p>
+    </body></html>
+    """)
 
 
 # =================== REST API ===================
@@ -296,4 +354,28 @@ async def health():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+
+    port = 8000
+    url = f"http://localhost:{port}"
+
+    print(f"""
+  ╔══════════════════════════════════════════╗
+  ║        ⚡ Agent Forge v1.0.0            ║
+  ║        Multi-Agent Studio              ║
+  ╠══════════════════════════════════════════╣
+  ║  后端地址: {url:<28} ║
+  ║  前端目录: {str(STATIC_DIR):<28} ║
+  ║  生产模式: {'是' if IS_PRODUCTION else '否 (请先 npm run build)':<28} ║
+  ╚══════════════════════════════════════════╝
+""")
+
+    if IS_PRODUCTION:
+        # 自动打开浏览器（延迟一点等服务器就绪）
+        import threading
+        def open_browser():
+            import time
+            time.sleep(1.5)
+            webbrowser.open(url)
+        threading.Thread(target=open_browser, daemon=True).start()
+
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=False)
