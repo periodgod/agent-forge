@@ -359,14 +359,14 @@ if __name__ == "__main__":
     url = f"http://localhost:{port}"
 
     print(f"""
-  ╔══════════════════════════════════════════╗
-  ║        ⚡ Agent Forge v1.0.0            ║
-  ║        Multi-Agent Studio              ║
-  ╠══════════════════════════════════════════╣
-  ║  后端地址: {url:<28} ║
-  ║  前端目录: {str(STATIC_DIR):<28} ║
-  ║  生产模式: {'是' if IS_PRODUCTION else '否 (请先 npm run build)':<28} ║
-  ╚══════════════════════════════════════════╝
+==================================================
+       Agent Forge v1.0.0
+       Multi-Agent Studio
+--------------------------------------------------
+  URL:      {url}
+  Static:   {STATIC_DIR}
+  Prod:     {'Yes' if IS_PRODUCTION else 'No (run: npm run build first)'}
+==================================================
 """)
 
     if IS_PRODUCTION:

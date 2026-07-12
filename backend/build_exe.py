@@ -1,11 +1,11 @@
 """
-PyInstaller 打包脚本 — 将 Agent Forge 打包为单个 EXE 文件
+PyInstaller packaging script - Build Agent Forge into a single EXE
 
-用法：
+Usage:
     python build_exe.py
 
-输出：
-    dist/Agent-Forge.exe  (约 50-80MB，包含 Python 运行时)
+Output:
+    ../dist/Agent-Forge.exe  (approx 50-80MB)
 """
 
 import os
@@ -21,39 +21,58 @@ ICON_FILE = ROOT / "icon.ico"
 
 
 def check_static():
-    """确认前端已构建"""
+    """Verify frontend build exists"""
     if not (STATIC_DIR / "index.html").exists():
-        print("❌ 前端未构建！请先运行：")
+        print("[ERROR] Frontend not built! Run first:")
         print("   cd ../frontend && npm run build")
-        print("   (输出目录: backend/static)")
+        print("   (output dir: backend/static)")
         sys.exit(1)
-    print("✅ 前端静态文件就绪")
+    print("[OK] Frontend static files ready")
 
 
 def check_icon():
-    """如果没有ico，生成一个简单的svg做提示"""
+    """Check for icon file"""
     if not ICON_FILE.exists():
-        print("⚠️  未找到 icon.ico，将使用默认图标")
-        print("   可将任意 .ico 文件放到 backend/icon.ico")
+        print("[INFO] No icon.ico found, using default icon")
+        print("       Place any .ico file at backend/icon.ico for custom icon")
 
 
 def clean_build():
-    """清理旧构建"""
-    for d in ["build", "dist"]:
-        p = ROOT.parent / d
+    """Clean old build artifacts (handle permission errors gracefully)"""
+    for folder in ["build", "dist"]:
+        p = ROOT.parent / folder
         if p.exists():
-            print(f"🧹 清理 {p}")
-            shutil.rmtree(p)
+            print(f"Cleaning {p}...")
+            try:
+                shutil.rmtree(p)
+                print(f"  Deleted {folder}/")
+            except PermissionError:
+                print(f"  WARNING: Cannot delete {folder}/ (files may be in use)")
+                print(f"  Close Agent-Forge.exe if running, then retry.")
+                # Try per-file deletion
+                for item in p.rglob("*"):
+                    try:
+                        if item.is_file():
+                            item.unlink()
+                    except (PermissionError, OSError):
+                        pass
+                try:
+                    shutil.rmtree(p)
+                    print(f"  Deleted {folder}/ on retry")
+                except PermissionError:
+                    print(f"  Skipping {folder}/ cleanup - will overwrite")
+            except OSError as e:
+                print(f"  WARNING: {e}")
 
 
 def run_pyinstaller():
-    """执行PyInstaller打包"""
+    """Run PyInstaller to create single-file EXE"""
     dist_dir = ROOT.parent / "dist"
 
     cmd = [
         sys.executable, "-m", "PyInstaller",
-        "--onefile",                    # 单文件EXE
-        "--console",                    # 显示控制台窗口（方便调试）
+        "--onefile",
+        "--console",
         "--name", "Agent-Forge",
         "--add-data", f"{STATIC_DIR}{os.pathsep}static",
         "--hidden-import", "uvicorn.logging",
@@ -71,10 +90,9 @@ def run_pyinstaller():
 
     cmd.append(str(MAIN_SCRIPT))
 
-    print(f"\n📦 开始打包...")
-    print(f"   命令: {' '.join(cmd[:8])} ...")
-    print(f"   输出: {dist_dir / 'Agent-Forge.exe'}")
-    print(f"   这可能需要 2-5 分钟...\n")
+    print(f"\n[BUILD] Packaging with PyInstaller...")
+    print(f"         Output: {dist_dir / 'Agent-Forge.exe'}")
+    print(f"         This may take 3-5 minutes...\n")
 
     result = subprocess.run(cmd, cwd=str(ROOT.parent), check=False)
 
@@ -82,20 +100,20 @@ def run_pyinstaller():
         exe_path = dist_dir / "Agent-Forge.exe"
         if exe_path.exists():
             size_mb = exe_path.stat().st_size / (1024 * 1024)
-            print(f"\n🎉 打包成功！")
-            print(f"   📁 {exe_path}")
-            print(f"   📏 {size_mb:.1f} MB")
-            print(f"\n   双击运行即可！")
+            print(f"\n[SUCCESS] Build complete!")
+            print(f"  File: {exe_path}")
+            print(f"  Size: {size_mb:.1f} MB")
+            print(f"\n  Double-click Agent-Forge.exe to run!")
         else:
-            print("\n⚠️  打包完成但未找到EXE文件")
+            print("\n[WARNING] Build finished but EXE not found")
     else:
-        print(f"\n❌ 打包失败 (exit code: {result.returncode})")
+        print(f"\n[ERROR] Build failed (exit code: {result.returncode})")
         sys.exit(1)
 
 
 if __name__ == "__main__":
     print("=" * 50)
-    print("  Agent Forge — PyInstaller 打包工具")
+    print("  Agent Forge - PyInstaller Builder")
     print("=" * 50)
 
     check_static()
